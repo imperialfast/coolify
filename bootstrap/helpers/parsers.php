@@ -2860,8 +2860,72 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
         syncDockerComposeEnvironmentVariableRequiredState($resource);
         syncComposeFileStorageStatuses($resource, collect($mountedFileStorageIds));
     }
+    if (! $isPullRequest) {
+        syncApplicationComposeDatabases($resource, $services);
+    }
 
     return $topLevel;
+}
+
+/**
+ * Keep the ServiceDatabase rows of an application's Docker Compose file in sync with the
+ * services of the latest parse, like the parts of a one-click service.
+ *
+ * Only production parses update the rows: preview and pull request deploys must not create,
+ * change or mark the databases of the production application.
+ *
+ * A database that disappears from the Compose file is not deleted: it is marked
+ * `is_removed_from_compose`, keeps its settings and scheduled backups, and its backups are
+ * skipped until it comes back under the same name or the user deletes it.
+ *
+ * @param  array<string, array<string, mixed>>  $services
+ */
+function syncApplicationComposeDatabases(Application $resource, array $services): void
+{
+    $usedNames = [];
+    foreach ($services as $serviceName => $service) {
+        $image = data_get_str($service, 'image');
+        if (! $image || ! isDatabaseImage($image, $service)) {
+            continue;
+        }
+        $usedNames[] = $serviceName;
+
+        $database = ServiceDatabase::where('application_id', $resource->id)
+            ->where('name', $serviceName)
+            ->first();
+        if ($database) {
+            $changed = false;
+            if ($database->image !== $image) {
+                $database->image = $image;
+                $changed = true;
+            }
+            if ($database->is_removed_from_compose) {
+                $database->is_removed_from_compose = false;
+                $changed = true;
+            }
+            if ($changed) {
+                $database->save();
+            }
+
+            continue;
+        }
+
+        ServiceDatabase::create([
+            'application_id' => $resource->id,
+            'name' => $serviceName,
+            'image' => $image,
+        ]);
+    }
+
+    ServiceDatabase::where('application_id', $resource->id)
+        ->get()
+        ->each(function (ServiceDatabase $database) use ($usedNames): void {
+            $removed = ! in_array($database->name, $usedNames, true);
+            if ((bool) $database->is_removed_from_compose !== $removed) {
+                $database->is_removed_from_compose = $removed;
+                $database->save();
+            }
+        });
 }
 
 /**

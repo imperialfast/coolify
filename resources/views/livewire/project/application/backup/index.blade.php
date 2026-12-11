@@ -225,6 +225,48 @@
                         icon-name="storages" />
                 @endif
             </x-application.settings-section>
+
+            @if ($databases->isNotEmpty())
+                <x-application.settings-section title="Database backups"
+                    helper="Scheduled backups of the databases in the Docker Compose file of this application.">
+                    <div class="flex flex-col gap-6">
+                        @foreach ($databases as $database)
+                            @continue ($database->is_migrated && ! $database->isBackupSolutionAvailable())
+                            <div class="application-settings-section" wire:key="application-database-backup-{{ $database->uuid }}">
+                                <div class="application-settings-section-header">
+                                    <div>
+                                        <h2>{{ $database->human_name ?: $database->name }}</h2>
+                                        <p>
+                                            @if ($database->is_removed_from_compose)
+                                                Not in the Docker Compose file: backups are skipped until the service comes back.
+                                            @else
+                                                Automated backups for this Compose database.
+                                            @endif
+                                        </p>
+                                    </div>
+                                    @can('update', $database)
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <x-modal-input title="Import backup" buttonTitle="Import backup">
+                                                <livewire:project.database.import
+                                                    :resource="$database"
+                                                    wire:key="application-database-import-{{ $database->uuid }}" />
+                                            </x-modal-input>
+                                            @if (filled($database->custom_type) || ! $database->is_migrated)
+                                                <x-modal-input buttonTitle="+ Add" title="New Scheduled Backup">
+                                                    <livewire:project.database.create-scheduled-backup :database="$database" />
+                                                </x-modal-input>
+                                            @endif
+                                        </div>
+                                    @endcan
+                                </div>
+                                <div class="application-settings-section-body p-0!">
+                                    <livewire:project.database.scheduled-backups :database="$database" />
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </x-application.settings-section>
+            @endif
         </div>
         </div>
     </section>

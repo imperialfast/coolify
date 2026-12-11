@@ -931,6 +931,31 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         'database_id' => $serviceDb->id,
     ]);
 
+    // Database of a Docker Compose application
+    $appDb = new ServiceDatabase;
+    $appDb->forceFill([
+        'application_id' => $this->application->id,
+        'name' => 'pg',
+        'human_name' => 'App PG',
+        'image' => 'postgres:16',
+        'ports' => '5432',
+        'exposes' => '5432',
+        'status' => 'running:healthy',
+    ]);
+    $appDb->uuid = 'app-db-postgres';
+    $appDb->save();
+
+    $appDbBackup = ScheduledDatabaseBackup::create([
+        'uuid' => 'app-db-backup-1',
+        'team_id' => $this->team->id,
+        'enabled' => true,
+        'save_s3' => false,
+        'frequency' => '0 5 * * *',
+        'databases_to_backup' => 'postgres',
+        'database_type' => $appDb->getMorphClass(),
+        'database_id' => $appDb->id,
+    ]);
+
     // Standalone database file storage
     LocalFileVolume::withoutEvents(function () {
         $file = new LocalFileVolume;
@@ -997,6 +1022,10 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         ->and($appPayload['previews'])->toHaveCount(1)
         ->and($appPayload['previews'][0]['uuid'])->toBe('preview-pr-42')
         ->and($appPayload['previews'][0]['persistent_storages'])->toHaveCount(1)
+        ->and($appPayload['databases'])->toHaveCount(1)
+        ->and($appPayload['databases'][0]['uuid'])->toBe('app-db-postgres')
+        ->and($appPayload['databases'][0]['scheduled_backups'])->toHaveCount(1)
+        ->and($appPayload['databases'][0]['scheduled_backups'][0]['uuid'])->toBe('app-db-backup-1')
         ->and(collect($bundle['volume_backups'])->pluck('uuid')->all())->toContain('svc-app-vol-backup');
 
     $originalServerUuid = $this->server->uuid;
@@ -1072,6 +1101,13 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         ->and($importedApp->previews->first()->keeps_production_values)->toBeTrue()
         ->and($importedApp->previews->first()->is_same_repository)->toBeTrue()
         ->and($importedApp->previews->first()->persistentStorages)->toHaveCount(1);
+
+    $importedAppDb = ServiceDatabase::where('uuid', 'app-db-postgres')->first();
+    expect($importedAppDb)->not->toBeNull()
+        ->and($importedAppDb->name)->toBe('pg')
+        ->and($importedAppDb->application_id)->toBe($importedApp->id)
+        ->and($importedAppDb->scheduledBackups)->toHaveCount(1)
+        ->and($importedAppDb->scheduledBackups->first()->uuid)->toBe('app-db-backup-1');
 
     $importedVolBackup = ScheduledVolumeBackup::where('uuid', 'svc-app-vol-backup')->first();
     expect($importedVolBackup)->not->toBeNull()

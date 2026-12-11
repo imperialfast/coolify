@@ -9,11 +9,22 @@ use Illuminate\Support\Facades\Gate;
 class ServiceDatabasePolicy
 {
     /**
+     * The database is configured through the page of its parent service or application,
+     * so every ability delegates to that parent.
+     */
+    private function parent(ServiceDatabase $serviceDatabase)
+    {
+        return $serviceDatabase->service ?? $serviceDatabase->application;
+    }
+
+    /**
      * Determine whether the user can view the model.
      */
     public function view(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('view', $serviceDatabase->service);
+        $parent = $this->parent($serviceDatabase);
+
+        return $parent !== null && Gate::allows('view', $parent);
     }
 
     /**
@@ -29,7 +40,9 @@ class ServiceDatabasePolicy
      */
     public function update(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('update', $serviceDatabase->service);
+        $parent = $this->parent($serviceDatabase);
+
+        return $parent !== null && Gate::allows('update', $parent);
     }
 
     /**
@@ -37,7 +50,9 @@ class ServiceDatabasePolicy
      */
     public function deploy(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('deploy', $serviceDatabase->service);
+        $parent = $this->parent($serviceDatabase);
+
+        return $parent !== null && Gate::allows('deploy', $parent);
     }
 
     /**
@@ -45,7 +60,9 @@ class ServiceDatabasePolicy
      */
     public function delete(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('delete', $serviceDatabase->service);
+        $parent = $this->parent($serviceDatabase);
+
+        return $parent !== null && Gate::allows('delete', $parent);
     }
 
     /**
@@ -69,7 +86,9 @@ class ServiceDatabasePolicy
      */
     public function manageBackups(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('manageBackups', $serviceDatabase->service);
+        $parent = $this->parent($serviceDatabase);
+
+        return $parent !== null && Gate::allows('manageBackups', $parent);
     }
 
     /**
@@ -77,6 +96,8 @@ class ServiceDatabasePolicy
      */
     public function uploadBackup(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return $user->can('uploadBackup', $serviceDatabase->service);
+        $parent = $this->parent($serviceDatabase);
+
+        return $parent !== null && $user->can('uploadBackup', $parent);
     }
 }

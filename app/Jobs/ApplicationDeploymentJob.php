@@ -971,6 +971,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         } else {
             $this->application_deployment_queue->addLogEntry("Starting pull request (#{$this->pull_request_id}) deployment of {$this->customRepository}:{$this->application->git_branch} to {$this->server->name}.");
         }
+        if ($this->pull_request_id === 0 && $this->application->hasDatabaseBackupInProgress()) {
+            throw new DeploymentException('A database backup of this application is in progress. Re-run the deployment when it is finished, so it does not interrupt the backup.');
+        }
         $this->prepare_builder_image();
         $this->check_git_if_build_needed();
         $this->clone_repository();

@@ -96,6 +96,7 @@ When you add a model or a setting to the transfer, add it to this file too.
 | ✅ | Static app (`is_static`, `is_spa`) | |
 | ➕ | Static site from an uploaded archive (`is_archive_source`) | deployed once. Expected: a redeploy on the target reuses the image on the server |
 | ➕ | Docker Compose app | raw compose on, one variable with an empty value (`preserve_compose_null`) |
+| ➕ | Docker Compose app with a database (non-raw compose) | one `postgres` service in the Compose file, with a scheduled database backup on it. Expected: the target gets the database part and its backup schedule |
 | ➕ | App with replicas | `replicas` 3 on the Scaling page |
 | ➕ | App with a load balancer | `Least connections` and sticky sessions with a custom cookie name for `1 day` on the Scaling page |
 | ➕ | Docker Compose app with a security update | an image override from the Security page (`docker_compose_image_overrides`); the target deploys the new image |

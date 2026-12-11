@@ -198,7 +198,7 @@ class BackupEdit extends Component
         try {
             $server = null;
             if ($database instanceof ServiceDatabase) {
-                $server = $database->service->destination->server;
+                $server = $database->service?->destination?->server ?? $database->application?->destination?->server;
             } elseif ($database->destination && $database->destination->server) {
                 $server = $database->destination->server;
             }
@@ -219,11 +219,20 @@ class BackupEdit extends Component
             ]);
 
             if ($database instanceof ServiceDatabase) {
-                return redirectRoute($this, 'project.service.database.backups', [
-                    'project_uuid' => $database->service->project()->uuid,
-                    'environment_uuid' => $database->service->environment->uuid,
-                    'service_uuid' => $database->service->uuid,
-                    'stack_service_uuid' => $database->uuid,
+                $parent = $database->service ?? $database->application;
+                if ($database->service) {
+                    return redirectRoute($this, 'project.service.database.backups', [
+                        'project_uuid' => $database->service->project()->uuid,
+                        'environment_uuid' => $database->service->environment->uuid,
+                        'service_uuid' => $database->service->uuid,
+                        'stack_service_uuid' => $database->uuid,
+                    ]);
+                }
+
+                return redirectRoute($this, 'project.application.backup.index', [
+                    'project_uuid' => $parent->project()->uuid,
+                    'environment_uuid' => $parent->environment->uuid,
+                    'application_uuid' => $parent->uuid,
                 ]);
             } else {
                 return redirectRoute($this, 'project.database.backup.index', [

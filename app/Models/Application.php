@@ -521,6 +521,9 @@ class Application extends BaseModel
             }
             $application->tags()->detach();
             $application->previews()->delete();
+            foreach ($application->databases()->get() as $database) {
+                $database->delete();
+            }
             foreach ($application->deployment_queue as $deployment) {
                 $deployment->delete();
             }
@@ -1083,6 +1086,14 @@ class Application extends BaseModel
     public function fileStorages()
     {
         return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
+    }
+
+    /**
+     * The databases of the application's Docker Compose file, kept in sync by the compose parser.
+     */
+    public function databases()
+    {
+        return $this->hasMany(ServiceDatabase::class);
     }
 
     public function type()
@@ -1818,6 +1829,31 @@ class Application extends BaseModel
         }
 
         return false;
+    }
+
+    /**
+     * A database backup of one of the databases of this application's Docker Compose file is
+     * running. The window is twice the maximum timeout of its schedules: a stale execution is
+     * marked failed by the next run of the same schedule.
+     */
+    public function hasDatabaseBackupInProgress(): bool
+    {
+        $backupIds = ScheduledDatabaseBackup::query()
+            ->where('database_type', ServiceDatabase::class)
+            ->whereIn('database_id', $this->databases()->pluck('id'))
+            ->pluck('id');
+        if ($backupIds->isEmpty()) {
+            return false;
+        }
+
+        $windowSeconds = (int) (ScheduledDatabaseBackup::query()->whereIn('id', $backupIds)->max('timeout') ?? 0);
+        $windowSeconds = max($windowSeconds * 2, 7200);
+
+        return ScheduledDatabaseBackupExecution::query()
+            ->whereIn('scheduled_database_backup_id', $backupIds)
+            ->where('status', 'running')
+            ->where('created_at', '>', now()->subSeconds($windowSeconds))
+            ->exists();
     }
 
     public function get_last_successful_deployment(array $columns = ['*'])

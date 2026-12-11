@@ -6,6 +6,7 @@ use App\Enums\BackupTrigger;
 use App\Events\BackupCreated;
 use App\Helpers\SshMultiplexingHelper;
 use App\Helpers\SshRetryHandler;
+use App\Models\Application;
 use App\Models\NotificationThrottle;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
@@ -154,7 +155,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             }
             if (data_get($this->backup, 'database_type') === ServiceDatabase::class) {
                 $this->database = data_get($this->backup, 'database');
-                $this->server = $this->database->service->server;
+                $this->server = $this->database->service?->server ?? $this->database->application?->destination?->server;
             } else {
                 $this->database = data_get($this->backup, 'database');
                 // The coolify-db container always runs on the Coolify host, whatever its destination row says.
@@ -167,6 +168,38 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             }
             if (is_null($this->database)) {
                 throw new \Exception('Database not found?!');
+            }
+            if ($this->database instanceof ServiceDatabase && ! $this->database->service) {
+                if ($this->database->is_removed_from_compose) {
+                    $this->recordSkippedBackup('The database service was removed from the Docker Compose file, so the backup was skipped. Restore the service or delete the schedule.');
+                    $this->logSkippedRun('database_removed_from_compose');
+
+                    return;
+                }
+                $application = $this->database->application;
+                if (! $application) {
+                    $this->logSkippedRun('database_not_found');
+                    $this->backup->delete();
+
+                    return;
+                }
+                if ($application->isDeploymentInprogress()) {
+                    $this->recordSkippedBackup('Skipped: a deployment of the application was in progress, so the backup would have interrupted the database.');
+                    $this->logSkippedRun('application_deployment_in_progress');
+
+                    return;
+                }
+                $this->container_name = $this->findApplicationDatabaseContainerName($application);
+                if (blank($this->container_name)) {
+                    $this->recordSkippedBackup('The database container was not found on the server. Deploy the application to create it, or delete the schedule.');
+                    $this->logSkippedRun('database_container_not_running');
+
+                    return;
+                }
+                if (! str($this->database->status)->startsWith('running')) {
+                    $this->database->status = 'running';
+                    $this->database->save();
+                }
             }
 
             $this->markStaleExecutionsAsFailed();
@@ -187,9 +220,10 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             }
             if (data_get($this->backup, 'database_type') === ServiceDatabase::class) {
                 $databaseType = $this->database->databaseType();
-                $serviceUuid = $this->database->service->uuid;
-                $serviceName = str($this->database->service->name)->slug();
-                $this->container_name = "{$this->database->name}-$serviceUuid";
+                if ($this->database->service) {
+                    $this->container_name = "{$this->database->name}-{$this->database->service->uuid}";
+                }
+                $serviceName = str(($this->database->service ?? $this->database->application)->name)->slug();
                 if (! ValidationPatterns::isValidContainerName($this->container_name)) {
                     throw new \Exception('Invalid database container name.');
                 }
@@ -1062,7 +1096,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $endpoint = $s3->endpoint;
             $s3->testConnection(shouldSave: true);
             if (data_get($this->backup, 'database_type') === ServiceDatabase::class) {
-                $network = $this->database->service->destination->network;
+                $network = $this->database->service?->destination?->network ?? $this->database->application?->destination?->network;
             } else {
                 $network = $this->database->destination->network;
             }
@@ -1240,7 +1274,27 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
         return $liveOperation
             || ResourceStartActivity::latestRunning($uuid) !== null
-            || ($this->database instanceof ServiceDatabase && ResourceStartActivity::latestRunning($this->database->service->uuid) !== null);
+            || ($this->database instanceof ServiceDatabase && $this->database->service !== null && ResourceStartActivity::latestRunning($this->database->service->uuid) !== null);
+    }
+
+    /**
+     * The container of a database of an application's Docker Compose file is named after the
+     * Compose service and the generated application container name (timestamped), so it is found
+     * by its labels instead of being computed.
+     */
+    private function findApplicationDatabaseContainerName(Application $application): ?string
+    {
+        $prefix = Str::slug($this->database->name).'-';
+        $container = $this->server->loadAllContainers()->first(function ($container) use ($application, $prefix): bool {
+            return data_get($container, 'Labels.coolify.applicationUuid') === $application->uuid
+                && str(data_get($container, 'Labels.coolify.pullRequestId', '0'))->toString() === '0'
+                && str(data_get($container, 'Labels.coolify.name', ''))->startsWith($prefix);
+        });
+        if (! $container) {
+            return null;
+        }
+
+        return str(data_get($container, 'Names.0', ''))->trimStart('-')->value();
     }
 
     /**

@@ -1005,6 +1005,10 @@ class ServerTransferExporter
             'scheduled_tasks' => $this->exportScheduledTasks($application->scheduled_tasks()->get()),
             'tags' => $this->exportTags($application->tags),
             'previews' => $this->exportPreviews($application->previews),
+            'databases' => $application->databases()->get()
+                ->map(fn ($db) => $this->exportServiceDatabase($db))
+                ->values()
+                ->all(),
             'secret_manager_links' => $this->exportSecretManagerLinks($application),
             'source' => $source,
             'private_key_uuid' => $application->private_key?->uuid,
@@ -1200,7 +1204,7 @@ class ServerTransferExporter
         $columns = Schema::getColumnListing($db->getTable());
         $attrs = [];
         foreach ($db->getFillable() as $field) {
-            if (in_array($field, ['id', 'created_at', 'updated_at', 'deleted_at', 'service_id'], true)) {
+            if (in_array($field, ['id', 'created_at', 'updated_at', 'deleted_at', 'service_id', 'application_id'], true)) {
                 continue;
             }
             if (! in_array($field, $columns, true)) {

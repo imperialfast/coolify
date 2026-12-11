@@ -12,6 +12,7 @@ class ServiceDatabase extends BaseModel
 
     protected $fillable = [
         'service_id',
+        'application_id',
         'name',
         'human_name',
         'description',
@@ -62,7 +63,10 @@ class ServiceDatabase extends BaseModel
 
     public static function ownedByCurrentTeamAPI(int $teamId)
     {
-        return ServiceDatabase::whereRelation('service.environment.project.team', 'id', $teamId)->orderBy('name');
+        return ServiceDatabase::where(function ($query) use ($teamId) {
+            $query->whereRelation('service.environment.project.team', 'id', $teamId)
+                ->orWhereRelation('application.environment.project.team', 'id', $teamId);
+        })->orderBy('name');
     }
 
     /**
@@ -71,7 +75,10 @@ class ServiceDatabase extends BaseModel
      */
     public static function ownedByCurrentTeam()
     {
-        return ServiceDatabase::whereRelation('service.environment.project.team', 'id', currentTeam()->id)->orderBy('name');
+        return ServiceDatabase::where(function ($query) {
+            $query->whereRelation('service.environment.project.team', 'id', currentTeam()->id)
+                ->orWhereRelation('application.environment.project.team', 'id', currentTeam()->id);
+        })->orderBy('name');
     }
 
     /**
@@ -86,6 +93,10 @@ class ServiceDatabase extends BaseModel
 
     public function restart()
     {
+        if (! $this->service) {
+            return;
+        }
+
         $container_id = $this->name.'-'.$this->service->uuid;
         remote_process(['docker restart '.escapeshellarg($container_id)], $this->service->server);
     }
@@ -149,8 +160,12 @@ class ServiceDatabase extends BaseModel
     public function getServiceDatabaseUrl()
     {
         $port = $this->public_port;
-        $realIp = $this->service->server->ip;
-        if ($this->service->server->isLocalhost() || isDev()) {
+        $server = $this->service?->server ?? $this->application?->destination?->server;
+        if (! $server) {
+            return null;
+        }
+        $realIp = $server->ip;
+        if ($server->isLocalhost() || isDev()) {
             $realIp = base_ip();
         }
 
@@ -159,12 +174,17 @@ class ServiceDatabase extends BaseModel
 
     public function team()
     {
-        return data_get($this, 'service.environment.project.team');
+        return data_get($this, 'service.environment.project.team')
+            ?? data_get($this, 'application.environment.project.team');
     }
 
     public function workdir()
     {
-        return service_configuration_dir()."/{$this->service->uuid}";
+        if ($this->service) {
+            return service_configuration_dir()."/{$this->service->uuid}";
+        }
+
+        return application_configuration_dir()."/{$this->application->uuid}";
     }
 
     public function service()
@@ -172,9 +192,14 @@ class ServiceDatabase extends BaseModel
         return $this->belongsTo(Service::class);
     }
 
+    public function application()
+    {
+        return $this->belongsTo(Application::class);
+    }
+
     public function link(): ?string
     {
-        return $this->service?->link();
+        return $this->service?->link() ?? $this->application?->link();
     }
 
     public function persistentStorages()

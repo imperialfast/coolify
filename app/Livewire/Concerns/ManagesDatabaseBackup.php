@@ -58,12 +58,20 @@ trait ManagesDatabaseBackup
         $this->dispatch('success', 'Backup queued. It will be available in a few minutes.');
 
         if ($database instanceof ServiceDatabase) {
-            return redirect()->route('project.service.database.backup.executions', [
-                'project_uuid' => $database->service->project()->uuid,
-                'environment_uuid' => $database->service->environment->uuid,
-                'service_uuid' => $database->service->uuid,
-                'stack_service_uuid' => $database->uuid,
-                'backup_uuid' => $backup->uuid,
+            if ($database->service) {
+                return redirect()->route('project.service.database.backup.executions', [
+                    'project_uuid' => $database->service->project()->uuid,
+                    'environment_uuid' => $database->service->environment->uuid,
+                    'service_uuid' => $database->service->uuid,
+                    'stack_service_uuid' => $database->uuid,
+                    'backup_uuid' => $backup->uuid,
+                ]);
+            }
+
+            return redirect()->route('project.application.backup.index', [
+                'project_uuid' => $database->application->project()->uuid,
+                'environment_uuid' => $database->application->environment->uuid,
+                'application_uuid' => $database->application->uuid,
             ]);
         }
 

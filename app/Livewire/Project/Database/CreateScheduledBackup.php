@@ -100,13 +100,22 @@ class CreateScheduledBackup extends Component
                 'save_s3' => (bool) $databaseBackup->save_s3,
             ]);
             if ($database->getMorphClass() === ServiceDatabase::class) {
-                $service = $database->service;
-                $this->redirectRoute('project.service.volume-backups.index', [
-                    'project_uuid' => $service->project()->uuid,
-                    'environment_uuid' => $service->environment->uuid,
-                    'service_uuid' => $service->uuid,
-                    'backup_uuid' => $databaseBackup->uuid,
-                ], navigate: true);
+                if ($database->service) {
+                    $service = $database->service;
+                    $this->redirectRoute('project.service.volume-backups.index', [
+                        'project_uuid' => $service->project()->uuid,
+                        'environment_uuid' => $service->environment->uuid,
+                        'service_uuid' => $service->uuid,
+                        'backup_uuid' => $databaseBackup->uuid,
+                    ], navigate: true);
+                } else {
+                    $application = $database->application;
+                    $this->redirectRoute('project.application.backup.index', [
+                        'project_uuid' => $application->project()->uuid,
+                        'environment_uuid' => $application->environment->uuid,
+                        'application_uuid' => $application->uuid,
+                    ], navigate: true);
+                }
             } else {
                 $this->redirectRoute('project.database.backup.index', [
                     'project_uuid' => $database->project()->uuid,
